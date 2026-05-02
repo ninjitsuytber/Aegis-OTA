@@ -1,0 +1,745 @@
+import { VerticalBox, HorizontalBox, ListView, ScrollView, ComboBox, TextEdit } from "std-widgets.slint";
+
+export struct HighlightToken {
+    text: string,
+    color: color,
+}
+
+export struct DeviceInfo {
+    id: string,
+    name: string,
+    port: string,
+    status: string,
+}
+
+export struct SystemPulse {
+    cpu_usage: string,
+    memory_usage: string,
+    temperature: string,
+    frequency: string,
+    cpu_history: [float],
+    memory_history: [float],
+}
+
+component Sparkline inherits Rectangle {
+    in property <[float]> values: [];
+    in property <color> line_color: #007acc;
+    clip: true;
+    
+    HorizontalBox {
+        padding: 0px;
+        spacing: 1px;
+        alignment: end;
+        for val in root.values: Rectangle {
+            width: 2px;
+            height: max(1px, parent.height * val);
+            y: parent.height - self.height;
+            background: root.line_color;
+            border-radius: 1px;
+        }
+    }
+}
+
+component DarkComboBox inherits Rectangle {
+    in property <[string]> model;
+    in-out property <string> current-value;
+    callback selected(string);
+
+    width: 150px;
+    height: 24px;
+    background: #2d2d2d;
+    border-color: #444444;
+    border-width: 1px;
+    border-radius: 3px;
+
+    HorizontalBox {
+        padding: 5px;
+        Text {
+            text: root.current-value;
+            color: #d4d4d4;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Text {
+            text: "▼";
+            color: #888888;
+            font-size: 10px;
+            vertical-alignment: center;
+        }
+    }
+    
+    popup := PopupWindow {
+        x: 0;
+        y: root.height;
+        width: root.width;
+        Rectangle {
+            background: #252526;
+            border-color: #444444;
+            border-width: 1px;
+            border-radius: 3px;
+            VerticalBox {
+                padding: 0px;
+                spacing: 0px;
+                for val in root.model: Rectangle {
+                    height: 24px;
+                    background: touch.has-hover ? #37373d : transparent;
+                    Text {
+                        x: 5px;
+                        text: val;
+                        color: #d4d4d4;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    touch := TouchArea {
+                        clicked => {
+                            root.current-value = val;
+                            root.selected(val);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    TouchArea {
+        clicked => { popup.show(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Aegis OTA";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: #1e1e1e;
+    default-font-family: "Segoe UI";
+
+    in property <[DeviceInfo]> devices: [];
+    in property <string> selected_device_id: "";
+    in property <[string]> console_logs: [];
+    in property <SystemPulse> system_pulse;
+    in property <[string]> ai_responses: [];
+    in property <[[HighlightToken]]> highlighted_code: [];
+    
+    in-out property <string> current_tab: "Terminal/Console Log";
+    in-out property <string> source_code: "// IDE: Select I/O device or module to edit source code\n";
+    in-out property <string> selected_module: "main.rs";
+
+    in-out property <bool> show_settings: false;
+    in-out property <string> api_provider: "Google Gemini";
+    in-out property <string> api_model_tier: "Strongest / Reasoning";
+    in-out property <string> api_model: "gemini-2.5-pro";
+    in-out property <string> gemini_api_key: "";
+    in-out property <string> openai_api_key: "";
+    in-out property <string> anthropic_api_key: "";
+    in-out property <string> mcp_command: "";
+    in-out property <string> verification_status: "";
+    in-out property <[string]> available_models: ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"];
+
+    in-out property <string> current_api_key: "";
+    
+    callback device_selected(string);
+    callback command_entered(string);
+    callback save_settings(string, string, string, string, string, string);
+    callback open_url(string);
+    callback verify_api_key(string, string, string);
+    callback fetch_models(string, string);
+    callback source_code_edited(string);
+    callback module_selected(string);
+    callback update_model_tier(string);
+
+    FocusScope {
+        width: 100%;
+        height: 100%;
+        key-pressed(event) => {
+            if (event.text == Key.Tab && event.modifiers.control) {
+                root.current_tab = root.current_tab == "Terminal/Console Log" ? "IDE" : "Terminal/Console Log";
+                return accept;
+            }
+            return reject;
+        }
+
+        HorizontalBox {
+            padding: 0px;
+            spacing: 0px;
+
+        
+        Rectangle {
+            width: 280px;
+            background: #252526;
+            border-width: 1px;
+            border-color: #333333;
+
+            VerticalBox {
+                padding: 15px;
+                spacing: 10px;
+                Text {
+                    text: "CONNECTED DEVICES";
+                    color: #cccccc;
+                    font-size: 12px;
+                    font-weight: 600;
+                    letter-spacing: 1px;
+                }
+                ListView {
+                    for device in root.devices: Rectangle {
+                        height: 60px;
+                        background: root.selected_device_id == device.id ? #37373d : transparent;
+                        border-radius: 4px;
+                        
+                        TouchArea {
+                            clicked => { root.device_selected(device.id); }
+                        }
+
+                        VerticalBox {
+                            padding: 8px;
+                            spacing: 4px;
+                            Text {
+                                text: device.name;
+                                color: #ffffff;
+                                font-size: 14px;
+                                font-weight: 500;
+                            }
+                            HorizontalBox {
+                                padding: 0px;
+                                Text {
+                                    text: device.port;
+                                    color: #858585;
+                                    font-size: 12px;
+                                }
+                                Rectangle { width: 10px; }
+                                Text {
+                                    text: device.status;
+                                    color: device.status == "Active" ? #89d185 : (device.status == "Warning" ? #cca700 : #f48771);
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        
+        Rectangle {
+            horizontal-stretch: 1;
+            background: #1e1e1e;
+            
+            VerticalBox {
+                padding: 15px;
+                spacing: 10px;
+                
+                HorizontalBox {
+                    padding: 0px;
+                    spacing: 15px;
+                    
+                    Rectangle {
+                        width: 160px;
+                        height: 24px;
+                        background: root.current_tab == "Terminal/Console Log" ? #37373d : transparent;
+                        border-radius: 4px;
+                        TouchArea {
+                            clicked => { root.current_tab = "Terminal/Console Log"; }
+                        }
+                        Text {
+                            text: "Terminal/Console Log";
+                            color: root.current_tab == "Terminal/Console Log" ? #ffffff : #cccccc;
+                            font-size: 12px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Rectangle {
+                        width: 60px;
+                        height: 24px;
+                        background: root.current_tab == "IDE" ? #37373d : transparent;
+                        border-radius: 4px;
+                        TouchArea {
+                            clicked => { root.current_tab = "IDE"; }
+                        }
+                        Text {
+                            text: "IDE";
+                            color: root.current_tab == "IDE" ? #ffffff : #cccccc;
+                            font-size: 12px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 80px;
+                        height: 24px;
+                        background: #333333;
+                        border-radius: 4px;
+                        TouchArea {
+                            clicked => { 
+                                root.show_settings = true; 
+                                if (root.api_provider == "Google Gemini") { root.current_api_key = root.gemini_api_key; }
+                                else if (root.api_provider == "OpenAI") { root.current_api_key = root.openai_api_key; }
+                                else if (root.api_provider == "Anthropic") { root.current_api_key = root.anthropic_api_key; }
+                                else { root.current_api_key = ""; }
+                                root.fetch_models(root.api_provider, root.current_api_key);
+                            }
+                        }
+                        Text {
+                            text: "⚙ Settings";
+                            color: white;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: #181818;
+                    border-width: 1px;
+                    border-color: #333333;
+                    border-radius: 4px;
+                    
+                    if root.current_tab == "Terminal/Console Log": HorizontalBox {
+                        padding: 10px;
+                        spacing: 5px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            ScrollView {
+                                VerticalBox {
+                                    padding: 0px;
+                                    spacing: 0px;
+                                    alignment: start;
+                                    for log in root.console_logs: Text {
+                                        text: log;
+                                        color: #d4d4d4;
+                                        font-family: "Consolas";
+                                        font-size: 13px;
+                                        wrap: word-wrap;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    
+                    if root.current_tab == "IDE": VerticalBox {
+                        padding: 10px;
+                        spacing: 5px;
+                        HorizontalBox {
+                            padding: 0px;
+                            Text { text: "Select I/O module:"; color: #cccccc; font-size: 12px; vertical-alignment: center;}
+                            DarkComboBox {
+                                model: ["main.rs", "app.py", "script.js", "controller.cpp"];
+                                current-value: root.selected_module;
+                                selected(val) => { root.selected_module = val; }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        HorizontalBox {
+                            padding: 0px;
+                            spacing: 5px;
+                            Rectangle {
+                                background: #1e1e1e;
+                                border-width: 1px;
+                                border-color: #444444;
+                                horizontal-stretch: 1;
+                                clip: true;
+                                TextEdit {
+                                    width: 100%;
+                                    height: 100%;
+                                    font-family: "Consolas";
+                                    font-size: 13px;
+                                    text <=> root.source_code;
+                                    edited => { root.source_code_edited(self.text); }
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                
+                Text {
+                    text: "AI GENERATED OUTPUT / CHANGES";
+                    color: #cccccc;
+                    font-size: 12px;
+                    font-weight: 600;
+                    letter-spacing: 1px;
+                }
+                
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: #181818;
+                    border-width: 1px;
+                    border-color: #333333;
+                    border-radius: 4px;
+                    
+                    ScrollView {
+                        VerticalBox {
+                            padding: 10px;
+                            spacing: 5px;
+                            alignment: start;
+                            for response in root.ai_responses: Text {
+                                width: 100%;
+                                text: response;
+                                color: #569cd6;
+                                font-family: "Consolas";
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+
+                HorizontalBox {
+                    padding: 0px;
+                    height: 40px;
+                    spacing: 10px;
+                    
+                    Rectangle {
+                        background: #1e1e1e;
+                        border-width: 1px;
+                        border-color: #555555;
+                        border-radius: 4px;
+                        
+                        input := TextInput {
+                            x: 10px;
+                            y: 12px;
+                            width: parent.width - 20px;
+                            color: #ffffff;
+                            font-family: "Consolas";
+                            font-size: 13px;
+                            text: "";
+                            accepted => {
+                                root.command_entered(self.text);
+                                self.text = "";
+                            }
+                        }
+                        if (input.text == "") : Text {
+                            x: 10px;
+                            y: 12px;
+                            text: "Enter instruction or intent (Press Enter to send)...";
+                            color: #666666;
+                            font-family: "Consolas";
+                            font-size: 13px;
+                        }
+                    }
+                    
+                    Rectangle {
+                        width: 60px;
+                        background: #007acc;
+                        border-radius: 4px;
+                        TouchArea {
+                            clicked => { 
+                                if (input.text != "") {
+                                    root.command_entered(input.text); 
+                                    input.text = ""; 
+                                }
+                            }
+                        }
+                        Text {
+                            text: "Send";
+                            color: white;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        
+        Rectangle {
+            width: 320px;
+            background: #252526;
+            border-width: 1px;
+            border-color: #333333;
+
+            VerticalBox {
+                padding: 15px;
+                spacing: 15px;
+                
+                Text {
+                    text: "SYSTEM PULSE";
+                    color: #cccccc;
+                    font-size: 12px;
+                    font-weight: 600;
+                    letter-spacing: 1px;
+                }
+
+                Rectangle {
+                    background: #1e1e1e;
+                    border-radius: 4px;
+                    height: 90px;
+                    HorizontalBox {
+                        padding: 15px;
+                        VerticalBox {
+                            width: 120px;
+                            Text { text: "CPU Usage"; color: #858585; font-size: 12px; }
+                            Text { text: root.system_pulse.cpu_usage; color: #ffffff; font-size: 24px; font-weight: 300; }
+                        }
+                        Sparkline {
+                            values: root.system_pulse.cpu_history;
+                            line_color: #007acc;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    background: #1e1e1e;
+                    border-radius: 4px;
+                    height: 90px;
+                    HorizontalBox {
+                        padding: 15px;
+                        VerticalBox {
+                            width: 140px;
+                            Text { text: "Memory Usage"; color: #858585; font-size: 12px; }
+                            Text { text: root.system_pulse.memory_usage; color: #ffffff; font-size: 16px; font-weight: 300; }
+                        }
+                        Sparkline {
+                            values: root.system_pulse.memory_history;
+                            line_color: #89d185;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    background: #1e1e1e;
+                    border-radius: 4px;
+                    height: 80px;
+                    VerticalBox {
+                        padding: 15px;
+                        Text { text: "CPU Frequency"; color: #858585; font-size: 12px; }
+                        Text { text: root.system_pulse.frequency; color: #ffffff; font-size: 20px; font-weight: 300; }
+                    }
+                }
+                
+                Rectangle {
+                    background: #1e1e1e;
+                    border-radius: 4px;
+                    height: 80px;
+                    VerticalBox {
+                        padding: 15px;
+                        Text { text: "Temperature"; color: #858585; font-size: 12px; }
+                        Text { text: root.system_pulse.temperature; color: #ffffff; font-size: 20px; font-weight: 300; }
+                    }
+                }
+                
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+            }
+        }
+    }
+    } 
+
+    
+    if (root.show_settings) : Rectangle {
+        z: 100;
+        background: #00000090;
+        TouchArea {
+            clicked => { root.show_settings = false; }
+        }
+        
+        Rectangle {
+            width: 500px;
+            height: 520px;
+            background: #252526;
+            border-width: 1px;
+            border-color: #444444;
+            border-radius: 8px;
+            
+            
+            TouchArea { }
+            
+            VerticalBox {
+                padding: 25px;
+                spacing: 15px;
+                
+                HorizontalBox {
+                    padding: 0px;
+                    Text { 
+                        text: "API & Model Settings"; 
+                        font-size: 18px; 
+                        font-weight: 600; 
+                        color: white; 
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    TouchArea {
+                        width: 24px;
+                        height: 24px;
+                        clicked => { root.show_settings = false; }
+                        Text {
+                            text: "×";
+                            color: #cccccc;
+                            font-size: 16px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                
+                Text { text: "Select AI Provider:"; color: #cccccc; font-size: 13px; }
+                
+                ComboBox {
+                    model: ["Google Gemini", "OpenAI", "Anthropic", "Ollama (Local)"];
+                    current-value: root.api_provider;
+                    selected(val) => { 
+                        root.api_provider = val; 
+                        root.verification_status = "";
+                        if (val == "Google Gemini") { root.fetch_models(val, root.gemini_api_key); }
+                        else if (val == "OpenAI") { root.fetch_models(val, root.openai_api_key); }
+                        else if (val == "Anthropic") { root.fetch_models(val, root.anthropic_api_key); }
+                        else { root.fetch_models(val, ""); }
+                    }
+                }
+                
+                HorizontalBox {
+                    padding: 0px;
+                    spacing: 15px;
+                    VerticalBox {
+                        padding: 0px;
+                        Text { text: "Model Tier (Intent):"; color: #cccccc; font-size: 13px; }
+                        ComboBox {
+                            model: ["Strongest / Reasoning", "Balanced", "Fastest / Weakest"];
+                            current-value: root.api_model_tier;
+                            selected(val) => { 
+                                root.api_model_tier = val; 
+                                root.update_model_tier(val);
+                            }
+                        }
+                    }
+                    VerticalBox {
+                        padding: 0px;
+                        horizontal-stretch: 1;
+                        Text { text: "Auto-Selected Model:"; color: #cccccc; font-size: 13px; }
+                        ComboBox {
+                            model: root.available_models;
+                            current-value: root.api_model;
+                            selected(val) => { root.api_model = val; }
+                        }
+                    }
+                }
+                
+                HorizontalBox {
+                    padding: 0px;
+                    Text { text: "API Key:"; color: #cccccc; font-size: 13px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    TouchArea {
+                        width: get_key_link.width;
+                        mouse-cursor: pointer;
+                        clicked => { root.open_url(root.api_provider); }
+                        get_key_link := Text {
+                            text: "Get API Key ↗";
+                            color: #3794ff;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                
+                Rectangle {
+                    height: 35px;
+                    border-width: 1px; 
+                    border-color: #555555; 
+                    background: #1e1e1e;
+                    border-radius: 4px;
+                    TextInput {
+                        x: 10px;
+                        y: 10px;
+                        width: parent.width - 20px;
+                        color: white;
+                        text: root.current_api_key;
+                        edited => { 
+                            if (root.api_provider == "Google Gemini") { root.gemini_api_key = self.text; }
+                            else if (root.api_provider == "OpenAI") { root.openai_api_key = self.text; }
+                            else if (root.api_provider == "Anthropic") { root.anthropic_api_key = self.text; }
+                        }
+                    }
+                }
+                
+                HorizontalBox {
+                    padding: 0px;
+                    spacing: 15px;
+                    Rectangle {
+                        width: 120px;
+                        height: 32px;
+                        background: #007acc;
+                        border-radius: 4px;
+                        TouchArea {
+                            clicked => { 
+                                root.verify_api_key(root.api_provider, root.api_model, root.current_api_key); 
+                                root.fetch_models(root.api_provider, root.current_api_key);
+                            }
+                        }
+                        Text {
+                            text: "Verify API Key";
+                            color: white;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                    }
+                    Text {
+                        text: root.verification_status;
+                        color: #89d185;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                
+                Text { text: "MCP Server Command:"; color: #cccccc; font-size: 13px; }
+                
+                Rectangle {
+                    height: 35px;
+                    border-width: 1px; 
+                    border-color: #555555; 
+                    background: #1e1e1e;
+                    border-radius: 4px;
+                    TextInput {
+                        x: 10px;
+                        y: 10px;
+                        width: parent.width - 20px;
+                        color: white;
+                        text: root.mcp_command;
+                        accepted => { root.mcp_command = self.text; }
+                        edited => { root.mcp_command = self.text; }
+                    }
+                }
+
+                Rectangle { height: 10px; } 
+
+                HorizontalBox {
+                    padding: 0px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 100px;
+                        height: 32px;
+                        background: #007acc; 
+                        border-radius: 4px;
+                        TouchArea { 
+                            clicked => { 
+                                root.save_settings(root.api_provider, root.api_model, root.mcp_command, root.gemini_api_key, root.openai_api_key, root.anthropic_api_key);
+                                root.show_settings = false; 
+                            } 
+                        }
+                        Text { 
+                            text: "Save & Close"; 
+                            color: white; 
+                            horizontal-alignment: center; 
+                            vertical-alignment: center; 
+                            font-weight: 600;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
