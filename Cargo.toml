@@ -1,0 +1,17 @@
+[package]
+name = "project_aegis"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+slint = "1.9"
+tokio = { version = "1", features = ["full"] }
+sysinfo = "0.33"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+reqwest = { version = "0.12", features = ["json"] }
+serialport = "4.9.0"
+syntect = "5.3.0"
+
+[build-dependencies]
+slint-build = "1.9"
